@@ -6,18 +6,34 @@ This file summarizes notable repository changes in a compact, release-oriented f
 
 ### <a id='unreleased-overview'></a>Unreleased Overview
 
+### <a id='unreleased-git-log'></a>Unreleased Git Log
+
+Used git range: `v1.0.4..HEAD`
+
+```txt
+```
+
+## <a id='v1.0.4-changes'></a>v1.0.4 Changes (2026-12-19)
+
+### <a id='v1.0.4-overview'></a>v1.0.4 Overview
+
 * Fix [#137](https://github.com/rokath/mdtoc/issues/137): new `--update-only` switch for root mode and `check`, so hooks and editors can run `mdtoc` over all Markdown files. Documents without container stay untouched (a file is not written, `stdin` is copied to `stdout` byte-for-byte, `check` passes), valid containers are regenerated from their stored config, and malformed containers still fail with exit code `1`. The switch conflicts with generate options, rejects `--update-only=<value>`, tolerates `-update-only`, and is refused by `generate` and `strip`. Covered by file-level, stdin, argument-order, and spelling tests; documented in the spec, the README, and the user manual (new "Hooks and editors" section).
 * Add `docs/UserManual.md`: a short usage guide (commands, options, input/output, exit codes) that links and briefly explains every document in `docs/`; linked from the README documentation section.
 * Fix the README usage heading typo `.docs/EXAMPLE.md` → `docs/EXAMPLE.md` and regenerate the README ToC, which was stale since the #123 inline-code fix; `mdtoc check README.md` passes again.
+* CLI binaries and the six platform-specific VS Code extension packages share release version `1.0.4`.
 * Add `SECURITY.md` listing `1.0.3` as the supported version; the vulnerability reporting section is still the GitHub template placeholder.
 * Bump the extension packaging tool `@vscode/vsce` from `^3.9.2` to `^4.1.1` (major version) in `extension/package.json`.
 * Include the extension dependency updates merged since v1.0.3: `@azure/identity`, `@azure/msal-node`, `brace-expansion`, `fast-uri`, `markdown-it`, `minimatch`, `qs`, and `undici`; the indirect `glob` dependency was removed.
 
-### <a id='unreleased-git-log'></a>Unreleased Git Log
+### <a id='v1.0.4-git-log'></a>v1.0.4 Git Log
 
-Used git range: `v1.0.3..HEAD`
+Used git range: `v1.0.3..v1.0.4`
 
 ```txt
+* b7e4207 feat(cli): add --update-only to skip documents without container (#137)
+* 429d36e docs(readme): fix EXAMPLE.md path typo and regenerate stale ToC
+* da192f6 docs: add short user manual as entry point for docs/
+* 8a51128 docs(changelog): record unreleased changes since v1.0.3
 * 2305bec build(deps): bump the npm_and_yarn group across 1 directory with 2 updates
 * 44f712e Revise supported versions in SECURITY.md
 * e62dddc build(deps): bump @azure/msal-node and @azure/identity in /extension
