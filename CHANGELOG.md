@@ -6,11 +6,23 @@ This file summarizes notable repository changes in a compact, release-oriented f
 
 ### <a id='unreleased-overview'></a>Unreleased Overview
 
+* Add `SECURITY.md` listing `1.0.3` as the supported version; the vulnerability reporting section is still the GitHub template placeholder.
+* Bump the extension packaging tool `@vscode/vsce` from `^3.9.2` to `^4.1.1` (major version) in `extension/package.json`.
+* Include the extension dependency updates merged since v1.0.3: `@azure/identity`, `@azure/msal-node`, `brace-expansion`, `fast-uri`, `markdown-it`, `minimatch`, `qs`, and `undici`; the indirect `glob` dependency was removed.
+
 ### <a id='unreleased-git-log'></a>Unreleased Git Log
 
 Used git range: `v1.0.3..HEAD`
 
 ```txt
+* 2305bec build(deps): bump the npm_and_yarn group across 1 directory with 2 updates
+* 44f712e Revise supported versions in SECURITY.md
+* e62dddc build(deps): bump @azure/msal-node and @azure/identity in /extension
+* 56eb96e build(deps-dev): bump qs from 6.15.2 to 6.17.1 in /extension
+* 23292bd build(deps-dev): bump undici from 7.30.0 to 7.30.1 in /extension
+* 6dac371 build(deps-dev): bump fast-uri from 3.1.7 to 3.1.9 in /extension
+* 5914784 build(deps-dev): bump markdown-it from 14.3.2 to 14.3.3 in /extension
+* 8fe935a build(deps-dev): bump brace-expansion from 5.0.7 to 5.0.12 in /extension
 ```
 
 ## <a id='v1.0.3-changes'></a>v1.0.3 Changes (2026-10-15)
