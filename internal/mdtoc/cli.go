@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 )
 
 // fileSystem abstracts CLI file access so workflow tests can validate the
@@ -68,6 +69,10 @@ type simpleInvocation struct {
 	verbose     bool
 	help        bool
 	verboseOnly bool
+	// updateOnly makes `check` succeed without comparing anything when the
+	// document has no managed container (issue #137). It is only set for
+	// commands whose argument spec accepts `--update-only`.
+	updateOnly bool
 }
 
 // stripInvocation captures one normalized `strip` request, including the
@@ -90,7 +95,19 @@ type rootInvocation struct {
 	showVersion       bool
 	verboseOnly       bool
 	generateOverrides bool
+	// updateOnly restricts root mode to documents that already contain a
+	// managed container (issue #137): such documents are regenerated from their
+	// persisted config, all others are passed through unchanged.
+	updateOnly bool
 }
+
+// defaultStdinProbeTimeout bounds how long file-backed commands wait for the
+// first byte of non-interactive stdin while checking for mixed input (#55).
+// An open pipe that never receives data must not block the CLI (#138). Writers
+// such as `cat file | mdtoc file` deliver their first byte within a few
+// milliseconds, so 100 ms keeps the guard effective without a noticeable delay
+// for idle pipes left open by editors, hooks, or process spawners.
+const defaultStdinProbeTimeout = 100 * time.Millisecond
 
 // Runner owns the CLI streams and the input metadata needed to distinguish
 // interactive terminal use from piped stdin use.
@@ -105,6 +122,9 @@ type Runner struct {
 	stdinPeek []byte
 	// stdinSeen reports whether stdinHasContent already probed the stream state.
 	stdinSeen bool
+	// stdinProbeTimeout limits the mixed-input probe; see
+	// defaultStdinProbeTimeout. Tests shorten it to keep idle-pipe cases fast.
+	stdinProbeTimeout time.Duration
 }
 
 // NewRunner creates a testable CLI runner with default build metadata.
@@ -133,6 +153,8 @@ func newRunnerWithFS(stdin io.Reader, stdout, stderr io.Writer, buildInfo BuildI
 		buildInfo: buildInfo.normalized(),
 		stdinTTY:  stdinTTY,
 		fs:        fs,
+
+		stdinProbeTimeout: defaultStdinProbeTimeout,
 	}
 }
 
@@ -182,6 +204,13 @@ func (r *Runner) runRoot(args []string) (int, error) {
 		r.writeVersion(inv.verbose)
 		return 0, nil
 	}
+	// Generate options ask for a fresh container layout, while --update-only
+	// promises never to create one. Accepting both would make the result depend
+	// on whether the document happens to contain a container, so the
+	// combination is rejected before any input is read.
+	if inv.updateOnly && inv.generateOverrides {
+		return 1, errors.New("--update-only cannot be combined with generate options; edit the container config or run `mdtoc generate` instead")
+	}
 	source, err := r.resolveRequestedInput(inv.input)
 	if err != nil {
 		return 1, err
@@ -198,6 +227,9 @@ func (r *Runner) runRoot(args []string) (int, error) {
 	input, err := r.readInput(source)
 	if err != nil {
 		return 1, err
+	}
+	if inv.updateOnly {
+		return r.executeUpdateOnly(source, input, inv.verbose)
 	}
 	if shouldUseGenerateInRootMode(input, inv.generateOverrides) {
 		return r.executeGenerate(source, input, inv.options, inv.verbose)
@@ -289,7 +321,7 @@ func (r *Runner) runCheck(args []string) (int, error) {
 	if err != nil {
 		return 1, err
 	}
-	return r.executeCheck(input, inv.verbose)
+	return r.executeCheck(input, inv.verbose, inv.updateOnly)
 }
 
 // parseRootInvocation parses the top-level invocation. It intentionally accepts
@@ -319,6 +351,7 @@ func parseRootInvocation(args []string) (rootInvocation, error) {
 	showVersion := fs.Bool("version", false, "")
 	verbose := fs.Bool("verbose", false, "")
 	verboseShort := fs.Bool("v", false, "")
+	updateOnly := fs.Bool("update-only", false, "")
 	if err := fs.Parse(normalized.parseArgs); err != nil {
 		return rootInvocation{}, enhanceFlagParseError(err)
 	}
@@ -351,6 +384,7 @@ func parseRootInvocation(args []string) (rootInvocation, error) {
 		showVersion:       *showVersion,
 		verboseOnly:       isVerboseOnlyInvocation(normalized.parseArgs),
 		generateOverrides: hasExplicitGenerateControlFlag(normalized.parseArgs),
+		updateOnly:        *updateOnly,
 	}, nil
 }
 
@@ -431,6 +465,12 @@ func parseSimpleInvocation(name string, args []string, spec argumentSpec) (simpl
 	verboseShort := fs.Bool("v", false, "")
 	help := fs.Bool("help", false, "")
 	helpShort := fs.Bool("h", false, "")
+	// Register --update-only only for commands whose spec accepts it, so any
+	// other simple command keeps rejecting it as an undefined flag.
+	updateOnly := new(bool)
+	if spec.boolFlags["--update-only"] {
+		updateOnly = fs.Bool("update-only", false, "")
+	}
 	if err := fs.Parse(normalized.parseArgs); err != nil {
 		return simpleInvocation{}, enhanceFlagParseError(err)
 	}
@@ -446,6 +486,7 @@ func parseSimpleInvocation(name string, args []string, spec argumentSpec) (simpl
 		verbose:     *verbose,
 		help:        *help,
 		verboseOnly: isVerboseOnlyInvocation(normalized.parseArgs),
+		updateOnly:  *updateOnly,
 	}, nil
 }
 
@@ -593,6 +634,41 @@ func (r *Runner) executeRegen(source inputSource, input string, verbose bool) (i
 	return 0, nil
 }
 
+// updateOnlySkipNote is the verbose-mode diagnostic emitted when --update-only
+// leaves a document untouched because it has no managed container. It goes to
+// stderr only, so piped stdout stays byte-identical to the input.
+const updateOnlySkipNote = "info: no mdtoc container found; document left unchanged (--update-only)"
+
+// executeUpdateOnly implements root mode with --update-only (issue #137).
+//
+// Three cases are distinguished on purpose:
+//   - no container markers at all: the document never opted into mdtoc, so it
+//     is left alone. A file is not rewritten; stdin is copied to stdout
+//     byte-for-byte (no line-ending normalization), so editors can chain mdtoc
+//     with other formatters.
+//   - a valid container: regenerate from the persisted config, exactly like
+//     plain root mode does.
+//   - a malformed container: report the parse error instead of silently
+//     skipping. The markers show the document is meant to be managed. This
+//     matches plain root mode, whose generate fallback fails on the same
+//     parse error.
+func (r *Runner) executeUpdateOnly(source inputSource, input string, verbose bool) (int, error) {
+	parsed, err := ParseDocument(input)
+	if err != nil {
+		return 1, err
+	}
+	if parsed.Container == nil {
+		if source.kind != inputSourceFile {
+			if _, err := io.WriteString(r.stdout, input); err != nil {
+				return 1, err
+			}
+		}
+		r.writeDiagnostics(verbose, []string{updateOnlySkipNote})
+		return 0, nil
+	}
+	return r.executeRegen(source, input, verbose)
+}
+
 // executeStrip runs the already-decided strip workflow against document text
 // that was read by the caller from the resolved input source.
 func (r *Runner) executeStrip(source inputSource, input string, raw bool, verbose bool) (int, error) {
@@ -618,7 +694,21 @@ func (r *Runner) executeStrip(source inputSource, input string, raw bool, verbos
 
 // executeCheck runs the check workflow. Unlike the mutating commands it never
 // writes document content back, but it still emits warnings in verbose mode.
-func (r *Runner) executeCheck(input string, verbose bool) (int, error) {
+//
+// With updateOnly (issue #137) a document without any container markers counts
+// as success, so hooks can run `check --update-only` over all Markdown files.
+// Malformed containers still fail, because they indicate intended management.
+func (r *Runner) executeCheck(input string, verbose bool, updateOnly bool) (int, error) {
+	if updateOnly {
+		parsed, err := ParseDocument(input)
+		if err != nil {
+			return 1, err
+		}
+		if parsed.Container == nil {
+			r.writeDiagnostics(verbose, []string{updateOnlySkipNote})
+			return 0, nil
+		}
+	}
 	ok, warnings, err := Check(input)
 	if err != nil {
 		return 1, err
@@ -645,9 +735,24 @@ func (r *Runner) readInput(source inputSource) (string, error) {
 	return string(b), err
 }
 
+// stdinProbeResult carries the outcome of one probe read from the reader
+// goroutine back to stdinHasContent.
+type stdinProbeResult struct {
+	data []byte
+	err  error
+}
+
 // stdinHasContent probes one byte from non-interactive stdin so file-backed
 // commands can distinguish actual mixed input from CI environments where stdin
 // is merely redirected and already at EOF.
+//
+// The read runs in a goroutine and is bounded by stdinProbeTimeout (#138): a
+// pipe that stays open without data would otherwise block forever. A timeout
+// counts as "no stdin content", so the explicitly selected file is processed.
+// Only this function touches the Runner fields; the goroutine reports through a
+// buffered channel, so a late read after a timeout cannot race with them and
+// the goroutine can always finish. A byte that arrives after the timeout is
+// dropped deliberately: file-backed commands never read stdin afterwards.
 func (r *Runner) stdinHasContent() (bool, error) {
 	if r.stdinTTY {
 		return false, nil
@@ -655,19 +760,31 @@ func (r *Runner) stdinHasContent() (bool, error) {
 	if r.stdinSeen {
 		return len(r.stdinPeek) > 0, nil
 	}
-
-	var probe [1]byte
-	n, err := r.stdin.Read(probe[:])
 	r.stdinSeen = true
 
-	if n > 0 {
-		r.stdinPeek = append(r.stdinPeek[:0], probe[:n]...)
-		return true, nil
-	}
-	if err == nil || errors.Is(err, io.EOF) {
+	results := make(chan stdinProbeResult, 1)
+	go func(reader io.Reader) {
+		var probe [1]byte
+		n, err := reader.Read(probe[:])
+		results <- stdinProbeResult{data: append([]byte(nil), probe[:n]...), err: err}
+	}(r.stdin)
+
+	timer := time.NewTimer(r.stdinProbeTimeout)
+	defer timer.Stop()
+
+	select {
+	case result := <-results:
+		if len(result.data) > 0 {
+			r.stdinPeek = append(r.stdinPeek[:0], result.data...)
+			return true, nil
+		}
+		if result.err == nil || errors.Is(result.err, io.EOF) {
+			return false, nil
+		}
+		return false, result.err
+	case <-timer.C:
 		return false, nil
 	}
-	return false, err
 }
 
 // writeOutput routes the transformed content back to the matching destination
@@ -735,8 +852,8 @@ func isInteractiveInput(r io.Reader) bool {
 // shortHelp returns the compact root help text.
 func shortHelp() string {
 	return strings.TrimSpace(`Usage: mdtoc <command>
-       mdtoc [--file <name> | <name>] [GENERATE OPTIONS]
-       mdtoc [GENERATE OPTIONS] < INPUT.md
+       mdtoc [--file <name> | <name>] [--update-only | GENERATE OPTIONS]
+       mdtoc [--update-only | GENERATE OPTIONS] < INPUT.md
 
 Commands:
   generate [--file <name> | <name>] [--verbose] [OPTIONS]  generate or update ToC, numbers, and anchors
@@ -752,12 +869,13 @@ func longHelp() string {
 	return strings.TrimSpace(`mdtoc - deterministic Markdown ToC manager
 
 Usage: mdtoc <command>
-       mdtoc [--file <name> | <name>] [GENERATE OPTIONS]
-       mdtoc [GENERATE OPTIONS] < INPUT.md
+       mdtoc [--file <name> | <name>] [--update-only | GENERATE OPTIONS]
+       mdtoc [--update-only | GENERATE OPTIONS] < INPUT.md
 
 Without a subcommand, mdtoc updates an existing managed container or creates a
 new one when none exists. Explicit generate options still override persisted
-container settings.
+container settings. With --update-only, documents without a container are left
+unchanged (stdin is copied to stdout) and check succeeds for them.
 
 Commands:
   generate [--file <name> | <name>] [--verbose] [OPTIONS]  generate or update ToC, numbers, and anchors
@@ -773,6 +891,10 @@ Generate options:
   --link=on       ToC entries as links on or off
   --toc=on        table of contents on or off
   --bullets=auto  ToC bullets auto, *, -, or +
+
+Root and check option:
+  --update-only   skip documents without mdtoc container; cannot be combined
+                  with generate options
 
 Help:
   mdtoc [--help] [--verbose]         general help
@@ -848,19 +970,22 @@ Options:
 // checkHelp returns the check subcommand help text.
 func checkHelp(verbose bool) string {
 	if verbose {
-		return strings.TrimSpace(`mdtoc check [--file <name> | <name>] [--verbose]
+		return strings.TrimSpace(`mdtoc check [--file <name> | <name>] [--verbose] [--update-only]
 
 Reconstruct the generated target output and compare it byte-for-byte.
+With --update-only, a document without mdtoc container passes unchecked.
 
 Options:
+  --update-only
   --file, -f <name>
   --verbose, -v
   --help, -h
 `) + "\n"
 	}
-	return strings.TrimSpace(`mdtoc check [--file <name> | <name>] [--verbose]
+	return strings.TrimSpace(`mdtoc check [--file <name> | <name>] [--verbose] [--update-only]
 
 Options:
+  --update-only
   --file, -f <name>
   --verbose, -v
 	--help, -h

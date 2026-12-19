@@ -33,7 +33,7 @@
   * [2.4. Build from source](#build-from-source)
 * [3. Usage](#usage)
   * [3.1. Inspect the CLI](#inspect-the-cli)
-  * [3.2. Use .docs/EXAMPLE.md as a playground](#use-docsexamplemd-as-a-playground)
+  * [3.2. Use `docs/EXAMPLE.md` as a playground](#use-docsexamplemd-as-a-playground)
 * [4. Managed Structure](#managed-structure)
 * [5. Limits](#limits)
 * [6. Documentation](#documentation)
@@ -109,12 +109,13 @@ mdtoc --verbose     # show extended root help with command details
 mdtoc <command> -v  # show the long help for one command
 ```
 
-### 3.2. <a id="use-docsexamplemd-as-a-playground"></a>Use `.docs/EXAMPLE.md` as a playground
+### 3.2. <a id="use-docsexamplemd-as-a-playground"></a>Use `docs/EXAMPLE.md` as a playground
 
 ```bash
 mdtoc EXAMPLE.md                    # root mode: update an existing managed container or create a new one
 mdtoc generate EXAMPLE.md -a false  # new ToC, use CLI or defaults, rewrite the config block
 mdtoc check EXAMPLE.md              # fail in CI when ToC differs from the reconstructed ToC
+mdtoc --update-only EXAMPLE.md      # hooks/editors: skip files without container (see user manual)
 cat EXAMPLE.md | mdtoc              # dry-run
 cat EXAMPLE.md | mdtoc strip > s.md # clear via Unix pipe and write to a different file
 ```
@@ -163,6 +164,7 @@ This means:
 
 ### 6.1. <a id="specification"></a>Specification
 
+* [mdtoc user manual](./docs/UserManual.md) - short usage guide and overview of all documents
 * [mdtoc spec](./docs/spec.md)
 * [mdtoc VS Code extension](./docs/VS-Code-Extension.md)
 * [EXAMPLE.md](./docs/EXAMPLE.md)

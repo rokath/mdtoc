@@ -87,7 +87,9 @@ func stripCommandArgSpec() argumentSpec {
 	}
 }
 
-// checkCommandArgSpec returns the accepted flag shape for `check`.
+// checkCommandArgSpec returns the accepted flag shape for `check`. It accepts
+// `--update-only` (issue #137) so hooks can run `check` over every Markdown file
+// and skip documents that never opted into mdtoc management.
 func checkCommandArgSpec() argumentSpec {
 	return argumentSpec{
 		valueFlags: map[string]bool{
@@ -95,10 +97,12 @@ func checkCommandArgSpec() argumentSpec {
 			"-f":     true,
 		},
 		boolFlags: map[string]bool{
-			"--verbose": true,
-			"-v":        true,
-			"--help":    true,
-			"-h":        true,
+			"--verbose":     true,
+			"-v":            true,
+			"--help":        true,
+			"-h":            true,
+			"--update-only": true,
+			"-update-only":  true,
 		},
 	}
 }
@@ -129,6 +133,13 @@ func rootCommandArgSpec() argumentSpec {
 			"--version": true,
 			"--verbose": true,
 			"-v":        true,
+			// `--update-only` (issue #137) restricts root mode to documents that
+			// already contain a managed container. The one-dash spelling is listed
+			// explicitly because the Go flag package tolerates it; without this
+			// entry the generic fallback below would consume a following
+			// positional file name as the flag's value.
+			"--update-only": true,
+			"-update-only":  true,
 		},
 	}
 }
@@ -177,6 +188,10 @@ func normalizeCLIArgs(args []string, spec argumentSpec) (normalizedCLIArgs, erro
 		if isKnownBoolFlagToken(token, spec) {
 			normalized.parseArgs = append(normalized.parseArgs, token)
 			continue
+		}
+
+		if err := rejectUpdateOnlyInlineValue(token, spec); err != nil {
+			return normalizedCLIArgs{}, err
 		}
 
 		if strings.HasPrefix(token, "-") {
@@ -231,6 +246,23 @@ func classifyValueFlagToken(token string, spec argumentSpec) (string, bool, stri
 // supported in the active parsing mode.
 func isKnownBoolFlagToken(token string, spec argumentSpec) bool {
 	return spec.boolFlags[token]
+}
+
+// rejectUpdateOnlyInlineValue refuses `--update-only=<value>` and
+// `-update-only=<value>` in commands that accept the switch. The flag is a pure
+// presence switch; an inline value would otherwise reach the generic fallback,
+// which treats a following positional file as the value and silently loses the
+// input source. Commands that do not accept the switch are left alone so the
+// flag package reports its usual "flag provided but not defined" error.
+func rejectUpdateOnlyInlineValue(token string, spec argumentSpec) error {
+	flagName, _, ok := splitInlineFlagToken(token)
+	if !ok || !spec.boolFlags[flagName] {
+		return nil
+	}
+	if flagName != "--update-only" && flagName != "-update-only" {
+		return nil
+	}
+	return fmt.Errorf("flag %s does not take a value; use plain --update-only", flagName)
 }
 
 // splitInlineFlagToken extracts `--flag` and `value` from `--flag=value`.
