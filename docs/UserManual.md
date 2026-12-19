@@ -69,8 +69,8 @@ Root mode creates a container in every file that has none. When `mdtoc` runs ove
 
 ```bash
 # pre-commit or CI: mdtoc takes one file per call
-for f in $(git ls-files '*.md'); do mdtoc --update-only "$f" </dev/null || exit 1; done
-for f in $(git ls-files '*.md'); do mdtoc check --update-only "$f" </dev/null || exit 1; done
+for f in $(git ls-files '*.md'); do mdtoc --update-only "$f" || exit 1; done
+for f in $(git ls-files '*.md'); do mdtoc check --update-only "$f" || exit 1; done
 
 # editor formatter chain: Markdown in, Markdown out
 mdtoc --update-only < MY.md | other-formatter
@@ -79,7 +79,7 @@ mdtoc --update-only < MY.md | other-formatter
 Notes:
 
 * Opt a file in once with `mdtoc MY.md` or by adding an empty `<!-- mdtoc -->` / `<!-- /mdtoc -->` pair where the ToC should go.
-* Redirect `stdin` from `/dev/null` when passing a file from scripts that keep `stdin` open without writing to it; otherwise `mdtoc` waits for input to rule out a mixed file and `stdin` invocation.
+* With a file argument, `mdtoc` waits at most about 100 ms for data on a non-interactive `stdin` to detect mixed input. An open but idle `stdin`, as left by many editors and process spawners, therefore does not block.
 * `--verbose` prints a short note on `stderr` for every skipped document.
 
 ## 6. <a id="exit-codes"></a>Exit codes

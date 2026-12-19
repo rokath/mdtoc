@@ -441,6 +441,7 @@ Compatibility note:
 * Without file input, document input comes from `stdin` and document output goes to `stdout`.
 * If neither file input nor piped `stdin` is provided, the command fails with an input-source error.
 * If more than one input source is provided, the command fails with an input-source conflict error.
+* To detect piped `stdin` next to a file input, `mdtoc` waits at most about 100 ms for the first byte of non-interactive `stdin`. EOF or no data within that time counts as "no `stdin` input", so an open but idle pipe never blocks a file command ([#138](https://github.com/rokath/mdtoc/issues/138)). A writer that stays silent longer is not detected as mixed input; the file is processed.
 * Successful commands produce no output except for `--help`, `--version`, or `--verbose`.
 * Errors and diagnostic messages are written exclusively to `stderr`.
 * Collected warnings are only printed in verbose mode.

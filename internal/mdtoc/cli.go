@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"time"
 )
 
 // fileSystem abstracts CLI file access so workflow tests can validate the
@@ -100,6 +101,14 @@ type rootInvocation struct {
 	updateOnly bool
 }
 
+// defaultStdinProbeTimeout bounds how long file-backed commands wait for the
+// first byte of non-interactive stdin while checking for mixed input (#55).
+// An open pipe that never receives data must not block the CLI (#138). Writers
+// such as `cat file | mdtoc file` deliver their first byte within a few
+// milliseconds, so 100 ms keeps the guard effective without a noticeable delay
+// for idle pipes left open by editors, hooks, or process spawners.
+const defaultStdinProbeTimeout = 100 * time.Millisecond
+
 // Runner owns the CLI streams and the input metadata needed to distinguish
 // interactive terminal use from piped stdin use.
 type Runner struct {
@@ -113,6 +122,9 @@ type Runner struct {
 	stdinPeek []byte
 	// stdinSeen reports whether stdinHasContent already probed the stream state.
 	stdinSeen bool
+	// stdinProbeTimeout limits the mixed-input probe; see
+	// defaultStdinProbeTimeout. Tests shorten it to keep idle-pipe cases fast.
+	stdinProbeTimeout time.Duration
 }
 
 // NewRunner creates a testable CLI runner with default build metadata.
@@ -141,6 +153,8 @@ func newRunnerWithFS(stdin io.Reader, stdout, stderr io.Writer, buildInfo BuildI
 		buildInfo: buildInfo.normalized(),
 		stdinTTY:  stdinTTY,
 		fs:        fs,
+
+		stdinProbeTimeout: defaultStdinProbeTimeout,
 	}
 }
 
@@ -721,9 +735,24 @@ func (r *Runner) readInput(source inputSource) (string, error) {
 	return string(b), err
 }
 
+// stdinProbeResult carries the outcome of one probe read from the reader
+// goroutine back to stdinHasContent.
+type stdinProbeResult struct {
+	data []byte
+	err  error
+}
+
 // stdinHasContent probes one byte from non-interactive stdin so file-backed
 // commands can distinguish actual mixed input from CI environments where stdin
 // is merely redirected and already at EOF.
+//
+// The read runs in a goroutine and is bounded by stdinProbeTimeout (#138): a
+// pipe that stays open without data would otherwise block forever. A timeout
+// counts as "no stdin content", so the explicitly selected file is processed.
+// Only this function touches the Runner fields; the goroutine reports through a
+// buffered channel, so a late read after a timeout cannot race with them and
+// the goroutine can always finish. A byte that arrives after the timeout is
+// dropped deliberately: file-backed commands never read stdin afterwards.
 func (r *Runner) stdinHasContent() (bool, error) {
 	if r.stdinTTY {
 		return false, nil
@@ -731,19 +760,31 @@ func (r *Runner) stdinHasContent() (bool, error) {
 	if r.stdinSeen {
 		return len(r.stdinPeek) > 0, nil
 	}
-
-	var probe [1]byte
-	n, err := r.stdin.Read(probe[:])
 	r.stdinSeen = true
 
-	if n > 0 {
-		r.stdinPeek = append(r.stdinPeek[:0], probe[:n]...)
-		return true, nil
-	}
-	if err == nil || errors.Is(err, io.EOF) {
+	results := make(chan stdinProbeResult, 1)
+	go func(reader io.Reader) {
+		var probe [1]byte
+		n, err := reader.Read(probe[:])
+		results <- stdinProbeResult{data: append([]byte(nil), probe[:n]...), err: err}
+	}(r.stdin)
+
+	timer := time.NewTimer(r.stdinProbeTimeout)
+	defer timer.Stop()
+
+	select {
+	case result := <-results:
+		if len(result.data) > 0 {
+			r.stdinPeek = append(r.stdinPeek[:0], result.data...)
+			return true, nil
+		}
+		if result.err == nil || errors.Is(result.err, io.EOF) {
+			return false, nil
+		}
+		return false, result.err
+	case <-timer.C:
 		return false, nil
 	}
-	return false, err
 }
 
 // writeOutput routes the transformed content back to the matching destination
