@@ -33,7 +33,7 @@
   * [2.4. Build from source](#build-from-source)
 * [3. Usage](#usage)
   * [3.1. Inspect the CLI](#inspect-the-cli)
-  * [3.2. Use .docs/EXAMPLE.md as a playground](#use-docsexamplemd-as-a-playground)
+  * [3.2. Use `docs/EXAMPLE.md` as a playground](#use-docsexamplemd-as-a-playground)
 * [4. Managed Structure](#managed-structure)
 * [5. Limits](#limits)
 * [6. Documentation](#documentation)
@@ -109,7 +109,7 @@ mdtoc --verbose     # show extended root help with command details
 mdtoc <command> -v  # show the long help for one command
 ```
 
-### 3.2. <a id="use-docsexamplemd-as-a-playground"></a>Use `.docs/EXAMPLE.md` as a playground
+### 3.2. <a id="use-docsexamplemd-as-a-playground"></a>Use `docs/EXAMPLE.md` as a playground
 
 ```bash
 mdtoc EXAMPLE.md                    # root mode: update an existing managed container or create a new one
