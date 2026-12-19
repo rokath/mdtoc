@@ -115,6 +115,7 @@ mdtoc <command> -v  # show the long help for one command
 mdtoc EXAMPLE.md                    # root mode: update an existing managed container or create a new one
 mdtoc generate EXAMPLE.md -a false  # new ToC, use CLI or defaults, rewrite the config block
 mdtoc check EXAMPLE.md              # fail in CI when ToC differs from the reconstructed ToC
+mdtoc --update-only EXAMPLE.md      # hooks/editors: skip files without container (see user manual)
 cat EXAMPLE.md | mdtoc              # dry-run
 cat EXAMPLE.md | mdtoc strip > s.md # clear via Unix pipe and write to a different file
 ```

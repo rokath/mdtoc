@@ -379,6 +379,7 @@ There is no `state` field and no `container-version` field. Legacy `<!-- mdtoc-c
 |                                                    |                                                                                                   |
 | `mdtoc [--file <name>\|<name>] [GENERATE OPTIONS]` | root mode: uses `regen` for valid managed input without generate overrides, otherwise `generate`. |
 | `mdtoc [GENERATE OPTIONS] < INPUT.md`              | root mode on `stdin`; same dispatch rule as above.                                                |
+| `mdtoc --update-only [--file <name>\|<name>]`      | root mode restricted to managed input: `regen` for a valid container, no change without one.      |
 |                                                    |                                                                                                   |
 | `mdtoc generate [--verbose] [OPTIONS]`             | generates/updates ToC, numbers, anchors.                                                          |
 | `mdtoc generate  --help`                           | Prints long help text specifically for generate.                                                  |
@@ -392,6 +393,7 @@ There is no `state` field and no `container-version` field. Legacy `<!-- mdtoc-c
 | `mdtoc strip     --help`                           | Prints long help text specifically for strip.                                                     |
 |                                                    |                                                                                                   |
 | `mdtoc check    [--verbose]`                       | checks whether the document matches regenerated output.                                           |
+| `mdtoc check    --update-only`                     | like `check`, but a document without container passes with exit code `0`.                        |
 | `mdtoc check     --help`                           | Prints long help text specifically for check.                                                     |
 
 ### 8.2 Options for `generate`
@@ -448,6 +450,17 @@ Root-mode dispatch rules:
 * If the input contains a valid managed container and no generate-control flags are explicitly set, root mode behaves like `regen`.
 * If the input does not contain a valid managed container, root mode behaves like `generate`.
 * If at least one generate-control flag is explicitly set, root mode behaves like `generate` even when a valid managed container exists.
+
+Update-only mode (`--update-only`, issue [#137](https://github.com/rokath/mdtoc/issues/137)):
+
+* Purpose: run `mdtoc` over all Markdown files from hooks or editors without adding a container to files that never had one.
+* Accepted by root mode and `check` only. `generate` and `strip` reject it as an undefined flag.
+* A valid managed container -> root mode behaves like `regen`; `check` behaves as usual.
+* No container markers at all (outside code fences and HTML comments) -> nothing is changed and the exit code is `0`. A file is not written; `stdin` is copied to `stdout` byte-for-byte, without line-ending normalization. `check` passes without comparing.
+* Malformed container (incomplete, duplicate or misordered markers, invalid config) -> error, exit code `1`, no output, no file write.
+* Combining `--update-only` with any generate-control flag is a CLI error (exit code `1`), reported before input is read.
+* `--update-only` is a pure switch: `--update-only=<value>` is rejected. The one-dash spelling `-update-only` is tolerated like the other long options.
+* With `--verbose`, a skipped document produces one informational line on `stderr`.
 
 Generate-control flags:
 
@@ -573,7 +586,7 @@ Error case:
 
 Behavior:
 
-* requires a valid managed container
+* requires a valid managed container; with `--update-only`, a document without any container passes instead (see section 8.3)
 * reconstructs the target state from the current document content and config
 * compares target state and actual state byte-for-byte
 * returns `0` if both are identical

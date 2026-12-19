@@ -6,6 +6,7 @@ This file summarizes notable repository changes in a compact, release-oriented f
 
 ### <a id='unreleased-overview'></a>Unreleased Overview
 
+* Fix [#137](https://github.com/rokath/mdtoc/issues/137): new `--update-only` switch for root mode and `check`, so hooks and editors can run `mdtoc` over all Markdown files. Documents without container stay untouched (a file is not written, `stdin` is copied to `stdout` byte-for-byte, `check` passes), valid containers are regenerated from their stored config, and malformed containers still fail with exit code `1`. The switch conflicts with generate options, rejects `--update-only=<value>`, tolerates `-update-only`, and is refused by `generate` and `strip`. Covered by file-level, stdin, argument-order, and spelling tests; documented in the spec, the README, and the user manual (new "Hooks and editors" section).
 * Add `docs/UserManual.md`: a short usage guide (commands, options, input/output, exit codes) that links and briefly explains every document in `docs/`; linked from the README documentation section.
 * Fix the README usage heading typo `.docs/EXAMPLE.md` → `docs/EXAMPLE.md` and regenerate the README ToC, which was stale since the #123 inline-code fix; `mdtoc check README.md` passes again.
 * Add `SECURITY.md` listing `1.0.3` as the supported version; the vulnerability reporting section is still the GitHub template placeholder.
