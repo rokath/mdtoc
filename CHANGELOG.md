@@ -31,6 +31,9 @@ Used git range: `v1.0.4..HEAD`
 Used git range: `v1.0.3..v1.0.4`
 
 ```txt
+* a4a50a6 fix(cli): bound stdin mixed-input probe so idle pipes do not hang (#138)
+* 4e1dfe2 release: prepare v1.0.4 extension version
+* 7289ef6 release: prepare v1.0.4 changelog
 * b7e4207 feat(cli): add --update-only to skip documents without container (#137)
 * 429d36e docs(readme): fix EXAMPLE.md path typo and regenerate stale ToC
 * da192f6 docs: add short user manual as entry point for docs/
