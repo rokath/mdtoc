@@ -163,6 +163,7 @@ This means:
 
 ### 6.1. <a id="specification"></a>Specification
 
+* [mdtoc user manual](./docs/UserManual.md) - short usage guide and overview of all documents
 * [mdtoc spec](./docs/spec.md)
 * [mdtoc VS Code extension](./docs/VS-Code-Extension.md)
 * [EXAMPLE.md](./docs/EXAMPLE.md)

@@ -6,6 +6,7 @@ This file summarizes notable repository changes in a compact, release-oriented f
 
 ### <a id='unreleased-overview'></a>Unreleased Overview
 
+* Add `docs/UserManual.md`: a short usage guide (commands, options, input/output, exit codes) that links and briefly explains every document in `docs/`; linked from the README documentation section.
 * Add `SECURITY.md` listing `1.0.3` as the supported version; the vulnerability reporting section is still the GitHub template placeholder.
 * Bump the extension packaging tool `@vscode/vsce` from `^3.9.2` to `^4.1.1` (major version) in `extension/package.json`.
 * Include the extension dependency updates merged since v1.0.3: `@azure/identity`, `@azure/msal-node`, `brace-expansion`, `fast-uri`, `markdown-it`, `minimatch`, `qs`, and `undici`; the indirect `glob` dependency was removed.
